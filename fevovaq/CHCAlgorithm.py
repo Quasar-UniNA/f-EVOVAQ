@@ -90,7 +90,7 @@ class CHC(object):
         max_d = xp.max(D)
         return avg_d * self.multiplier, max_d * self.dec_percentage
 
-    def evolve_population(self, problem: Problem, population, fitness, gen):
+    def evolve_population(self, problem: Problem, population, fitness, gen, *, callback=None):
         """
        Evolve the population by means of genetic operators.
 
@@ -101,6 +101,9 @@ class CHC(object):
            fitness: A set of fitness values associated to the population as array of real values with (`pop_size`, )
                    shape.
            gen: Current generation number.
+           callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
        Returns:
            The offspring and fitness values obtained after evolution, and number of fitness evaluations completed
@@ -112,6 +115,14 @@ class CHC(object):
 
         if gen == 1:
             self.thr, self.dec = self.initialize_cx_threshold(population, fitness, xp)
+
+        if callback is not None:
+            parent_indices = xp.arange(pop_size, dtype=xp.int64)
+            survivor_indices = parent_indices.copy()
+
+            threshold_before = self.thr + 0
+            decrement_used = self.dec + 0
+            restarted = False
 
         chosen_indices = sel_permutation(population, fitness, xp)
         parents = population[chosen_indices]
@@ -127,6 +138,13 @@ class CHC(object):
             problem.check_bounds(_offspring)
             _fit_offspring = problem.evaluate_fitness(_offspring)
 
+            if callback is not None:
+                child_indices = xp.arange(
+                    pop_size + nfev,
+                    pop_size + nfev + _offspring.shape[0],
+                    dtype=xp.int64,
+                )
+
             nfev += _offspring.shape[0]
 
             _joint = xp.concatenate((population, _offspring), axis=0)
@@ -137,6 +155,12 @@ class CHC(object):
 
             offspring = _joint[sorted_idx[:pop_size]]
             fit_offspring = _joint_fitness[sorted_idx[:pop_size]]
+
+            if callback is not None:
+                joint_indices = xp.concatenate(
+                    (parent_indices, child_indices)
+                )
+                survivor_indices = joint_indices[sorted_idx[:pop_size]]
 
         else:
             improved = False
@@ -150,6 +174,18 @@ class CHC(object):
                 rand_pop = problem.generate_random_pop(pop_size - 1)
                 rand_fitness = problem.evaluate_fitness(rand_pop)
 
+                if callback is not None:
+                    restart_indices = xp.arange(
+                        pop_size + nfev,
+                        pop_size + nfev + rand_pop.shape[0],
+                        dtype=xp.int64,
+                    )
+
+                    survivor_indices = xp.concatenate(
+                        (parent_indices[best_idx], restart_indices)
+                    )
+                    restarted = True
+
                 nfev += rand_pop.shape[0]
 
                 offspring = xp.concatenate((best, rand_pop))
@@ -160,10 +196,31 @@ class CHC(object):
                 offspring = population.copy()
                 fit_offspring = fitness.copy()
 
+                if callback is not None:
+                    survivor_indices = parent_indices.copy()
+
+        if callback is not None:
+            diagnostics = {
+                "threshold_before": threshold_before,
+                "threshold_after": self.thr + 0,
+                "decrement": decrement_used,
+                "allowed_pairs": xp.count_nonzero(cx_mask),
+                "restarted": restarted,
+            }
+
+            callback(
+                generation=gen,
+                population=offspring,
+                fitness=fit_offspring,
+                nfev=nfev,
+                survivor_indices=survivor_indices,
+                diagnostics=diagnostics,
+            )
+
         return offspring, fit_offspring, nfev
 
     def optimize(self, problem: Problem, pop_size: int, initial_pop=None,
-            max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True) -> FinalResult:
+            max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True, *, callback=None) -> FinalResult:
         """
         Optimize the parameters of the problem to be solved.
 
@@ -179,6 +236,9 @@ class CHC(object):
             num_run: Independent execution number of the algorithm.
             seed: Initialize the random number generator. If None, the current time is used.
             verbose: If True, the statistics of fitness values is printed during the evolution.
+            callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
         Returns:
             A :class:`~.FinalResult` containing the optimization result.
@@ -211,7 +271,7 @@ class CHC(object):
             if max_nfev is not None and tot_nfev >= max_nfev:
                 break
 
-            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen)
+            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen, callback=callback)
             tot_nfev += nfev
 
             population[:] = offspring

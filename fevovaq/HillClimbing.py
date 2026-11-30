@@ -29,7 +29,7 @@ class HC(object):
         self.generate_neighbour = generate_neighbour
 
     def stochastic_var(
-            self, problem: Problem, current_solution, current_fitness):
+            self, problem: Problem, current_solution, current_fitness, *, callback=None):
         """
         Stochastic variant.
 
@@ -37,6 +37,8 @@ class HC(object):
             problem: :class:`~.Problem` to be solved.
             current_solution: A possible solution as array of real parameters with (`n_params`, ) shape.
             current_fitness: The corresponding fitness value.
+            callback: Callback function that will be called after each iteration. The user-defined
+            callback function must be of the type: my_callback(solution, fitness, nfev, diagnostics).
 
         Returns:
             The improved current solution and fitness value, and the number of fitness evaluations completed during one
@@ -45,18 +47,32 @@ class HC(object):
         neighbour = self.generate_neighbour(problem, current_solution)
 
         if problem.vectorized:
-            neighbour_vec = neighbour[:, None]
+            neighbour_vec = neighbour[None, :]
             fit_neighbour = problem.evaluate_fitness(neighbour_vec)[0]
         else:
             fit_neighbour = problem.evaluate_fitness(neighbour)
 
-        if fit_neighbour < current_fitness:
-            return neighbour, fit_neighbour, 1
+        accepted = fit_neighbour < current_fitness
+
+        if accepted:
+            solution = neighbour
+            fitness = fit_neighbour
         else:
-            return current_solution, current_fitness, 1
+            solution = current_solution
+            fitness = current_fitness
+
+        if callback is not None:
+            callback(
+                solution=solution,
+                fitness=fitness,
+                nfev=1,
+                diagnostics={"accepted": accepted},
+            )
+
+        return solution, fitness, 1
 
     def optimize(self, problem: Problem, init_point=None,
-                 max_nfev=None, max_iter=1000, num_run=1, seed=None, verbose=True) -> FinalResult:
+                 max_nfev=None, max_iter=1000, num_run=1, seed=None, verbose=True, *, callback=None) -> FinalResult:
         """
         Optimize the parameters of the problem to be solved.
 
@@ -69,6 +85,8 @@ class HC(object):
             num_run: Independent execution number of the algorithm.
             seed: Initialize the random number generator. If None, the current time is used.
             verbose: If True, the statistics of fitness values is printed during the evolution.
+            callback: Callback function that will be called after each iteration. The user-defined
+            callback function must be of the type: my_callback(solution, fitness, nfev, diagnostics).
 
         Returns:
             A :class:`~.FinalResult` containing the optimization result.
@@ -105,7 +123,7 @@ class HC(object):
             if max_nfev is not None and tot_nfev >= max_nfev:
                 break
 
-            new_solution, new_fitness, nfev = self.stochastic_var(problem, current_solution, current_fitness)
+            new_solution, new_fitness, nfev = self.stochastic_var(problem, current_solution, current_fitness, callback=callback)
             tot_nfev += nfev
 
             current_solution[:] = new_solution

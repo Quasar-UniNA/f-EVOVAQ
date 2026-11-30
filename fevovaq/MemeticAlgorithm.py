@@ -67,7 +67,7 @@ class MA(object):
             self.sel_for_refinement = partial(sel_random, replace=False)
 
     def optimize(self, problem: Problem, pop_size: int, initial_pop=None,
-                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True) -> FinalResult:
+                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True, *, callback=None) -> FinalResult:
         """
         Optimize the parameters of the problem to be solved.
 
@@ -81,6 +81,8 @@ class MA(object):
             num_run: Independent execution number of the algorithm.
             seed: Initialize the random number generator. If None, the current time is used.
             verbose: If True, the statistics of fitness values is printed during the evolution.
+            callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, diagnostics).
 
         Returns:
             A :class:`~.FinalResult` containing the optimization result.
@@ -124,7 +126,7 @@ class MA(object):
             nfev = glob_nfev
 
             omega_idx = self.sel_for_refinement(offspring, fit_offspring, int(self.frequency * pop_size), xp)
-
+            local_nfev = 0
             for ind_idx in omega_idx:
                 ind = offspring[ind_idx]
                 fit = fit_offspring[ind_idx]
@@ -132,6 +134,7 @@ class MA(object):
                     ind, fit, loc_nfev = self.local_search(problem, ind, fit)
                     tot_nfev += loc_nfev
                     nfev += loc_nfev
+                    local_nfev += loc_nfev
 
             if self.elitism:
                 idx_worst_offspring = xp.argmax(fit_offspring)
@@ -147,6 +150,19 @@ class MA(object):
 
             if verbose: print_info(n_run=num_run, gen=gen, nfev=nfev, **stats)
             pbar.update(nfev if max_nfev else 1)
+
+            if callback is not None:
+                callback(
+                    generation=gen,
+                    population=population,
+                    fitness=fitness,
+                    nfev=nfev,
+                    diagnostics={
+                        "global_nfev": glob_nfev,
+                        "local_nfev": local_nfev,
+                        "refined_indices": omega_idx,
+                    },
+                )
 
         pbar.close()
         return FinalResult(x=best_tracker.get_best(), fun=best_tracker.get_best_fit(),

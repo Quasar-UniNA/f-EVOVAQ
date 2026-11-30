@@ -60,7 +60,7 @@ class GA(object):
             return partial(op, **args)
         return op
 
-    def evolve_population(self, problem: Problem, population, fitness, gen):
+    def evolve_population(self, problem: Problem, population, fitness, gen, *, callback=None):
         """
        Evolve the population by means of genetic operators.
 
@@ -71,6 +71,9 @@ class GA(object):
            fitness: A set of fitness values associated to the population as array of real values with (`pop_size`, )
                    shape.
            gen: Current generation number.
+           callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
        Returns:
            The offspring and fitness values obtained after evolution, and number of fitness evaluations completed
@@ -80,6 +83,9 @@ class GA(object):
         pop_size = population.shape[0]
 
         chosen_indices = self.selection(population, fitness, pop_size, xp)
+
+        if callback is not None:
+            survivor_indices = chosen_indices.astype(xp.int64, copy=True)
 
         mating_pool = xp.take(population, chosen_indices, axis=0)
         fit_offspring = xp.take(fitness, chosen_indices, axis=0)
@@ -98,10 +104,32 @@ class GA(object):
         if nfev > 0:
             fit_offspring[changed] = problem.evaluate_fitness(offspring[changed])
 
+            if callback is not None:
+                survivor_indices[changed] = xp.arange(
+                    pop_size,
+                    pop_size + nfev,
+                    dtype=xp.int64,
+                )
+
+        if callback is not None:
+            diagnostics = {
+                "crossover_pairs": xp.count_nonzero(cx_mask),
+                "mutation_candidates": xp.count_nonzero(mut_mask),
+            }
+
+            callback(
+                generation=gen,
+                population=offspring,
+                fitness=fit_offspring,
+                nfev=pop_size,
+                survivor_indices=survivor_indices,
+                diagnostics=diagnostics,
+            )
+
         return offspring, fit_offspring, nfev
 
     def optimize(self, problem: Problem, pop_size: int, initial_pop=None,
-                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True) -> FinalResult:
+                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True, *, callback=None) -> FinalResult:
         """
         Optimize the parameters of the problem to be solved.
 
@@ -115,6 +143,9 @@ class GA(object):
             num_run: Independent execution number of the algorithm.
             seed: Initialize the random number generator. If None, the default method is used.
             verbose: If True, the statistics of fitness values is printed during the evolution.
+            callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
         Returns:
             A :class:`~.FinalResult` containing the optimization result.
@@ -153,7 +184,7 @@ class GA(object):
                 elite_f = fitness[idx_best].copy()
 
 
-            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen)
+            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen, callback=callback)
             tot_nfev += nfev
 
             if self.elitism:

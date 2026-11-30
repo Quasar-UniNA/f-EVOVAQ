@@ -51,7 +51,7 @@ class PSO(object):
         self.gbest_pos = None
         self.gbest_fit = None
 
-    def evolve_population(self, problem, population, fitness, gen):
+    def evolve_population(self, problem, population, fitness, gen, *, callback=None):
         """
        Evolve the population by means of genetic operators.
 
@@ -62,6 +62,9 @@ class PSO(object):
            fitness: A set of fitness values associated to the population as array of real values with (`pop_size`, )
                    shape.
            gen: Current generation number.
+           callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
        Returns:
            The offspring and fitness values obtained after evolution, and number of fitness evaluations completed
@@ -112,10 +115,31 @@ class PSO(object):
 
         self.velocity = velocity
 
+        if callback is not None:
+            survivor_indices = xp.arange(
+                pop_size,
+                2 * pop_size,
+                dtype=xp.int64,
+            )
+
+            diagnostics = {
+                "personal_best_updates": xp.count_nonzero(improved),
+                "global_best_updated": better,
+            }
+
+            callback(
+                generation=gen,
+                population=offspring,
+                fitness=fit_offspring,
+                nfev=pop_size,
+                survivor_indices=survivor_indices,
+                diagnostics=diagnostics,
+            )
+
         return offspring, fit_offspring, pop_size
 
     def optimize(self, problem: Problem, pop_size: int, initial_pop=None,
-                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True) -> FinalResult:
+                 max_nfev=None, max_gen=1000, num_run=1, seed=None, verbose=True, *, callback=None) -> FinalResult:
         """
         Optimize the parameters of the problem to be solved.
 
@@ -129,6 +153,9 @@ class PSO(object):
             num_run: Independent execution number of the algorithm.
             seed: Initialize the random number generator. If None, the current time is used.
             verbose: If True, the statistics of fitness values is printed during the evolution.
+            callback: Callback function that will be called after each evolution of the population. The user-defined
+            callback function must be of the type: my_callback(generation, population, fitness, nfev, survivor_indices,
+            diagnostics).
 
         Returns:
             A :class:`~.FinalResult` containing the optimization result.
@@ -161,7 +188,7 @@ class PSO(object):
             if max_nfev is not None and tot_nfev >= max_nfev:
                 break
 
-            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen)
+            offspring, fit_offspring, nfev = self.evolve_population(problem, population, fitness, gen, callback=callback)
             tot_nfev += nfev
 
             population[:] = offspring
