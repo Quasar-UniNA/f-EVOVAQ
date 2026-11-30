@@ -39,7 +39,9 @@ If you use f-EVOVAQ in your work, please cite the following paper:
 @article{f-evovaq,
   title={f-EVOVAQ: A GPU-based Framework for Evolutionary Training of Variational Quantum Algorithms},
   author={Acampora, Giovanni and Chiatto, Angela and Vitiello, Autilia},
-  journal={Accepted to 2026 IEEE International Conference on Fuzzy Systems (FUZZ-IEEE)},
+  journal={2026 IEEE International Conference on Fuzzy Systems (FUZZ-IEEE)},
+  pages={1-6},
   year={2026},
-  publisher={IEEE}}
+  publisher={IEEE},
+  doi={10.1109/FUZZ69877.2026.11626396}}
 
